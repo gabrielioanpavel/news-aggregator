@@ -1,0 +1,16 @@
+# build output
+*.class
+# course test data and local scratch (not part of the solution)
+checker/
+temp/
+# submission archive
+*.zip
+# LaTeX build artifacts
+LaTeX/*.aux
+LaTeX/*.fdb_latexmk
+LaTeX/*.fls
+LaTeX/*.log
+LaTeX/*.out
+LaTeX/*.toc
+LaTeX/*.synctex.gz
+src/README.pdf

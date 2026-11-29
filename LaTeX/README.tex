@@ -1,0 +1,212 @@
+\documentclass[a4paper,12pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{caption}
+\usepackage{subcaption}
+
+% Margins
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+
+\title{\textbf{Tema 1 APD: Agregator de știri}}
+\author{Gabriel-Ioan PAVEL \\ 333CC}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Feedback}
+
+Tema mi-a plăcut, am avut ocazia de a lucra mai mult cu ExecutorService și multithreading în general.
+Aș îmbunătăți tema prin a oferi un schelet, un punct de pornire.
+
+\subsection*{Dificultate și durată}
+\begin{itemize}
+    \item \textbf{Dificultate:} 5/10
+    \item \textbf{Durata implementării:} 4 zile
+\end{itemize}
+
+\section{Strategia de paralelizare}
+\subsection{Arhitectura și diviziunea muncii între threaduri}
+Programul se folosește de un set fix de threaduri gestionat de un \textbf{ExecutorService}. Întreaga execuție a
+programului/procesare a datelor este împărțită în mai multe etape:
+\begin{enumerate}
+    \item \textbf{Parsare}
+    \item \textbf{Eliminarea de duplicate}
+    \item \textbf{Agregare}
+    \item \textbf{Scriere în fișiere}
+\end{enumerate}
+Pentru sincronizarea între etape folosesc o barieră ciclică.
+
+\subsubsection{Parsare}
+Parsarea se realizează prin load balancing dinamic. Pentru a nu avea threaduri care au mai
+mult de procesat decât altele, pentru a nu avea threaduri care termină mai repede și sunt nevoite
+să aștepte după altele care încă lucrează, folosesc un index global (declarat ca \textbf{AtomicInteger})
+pentru a itera prin lista de articole. Astfel, fiecare thread muncește în "propriul lui ritm", odată
+ce a terminat de parsat un articol, trece la următorul disponibil. Articolele parsate de fiecare thread
+sunt stocate într-un buffer local. Odată ce se termină parsarea, articolele sunt puse laolaltă
+într-un buffer global.
+
+\subsubsection{Eliminarea de duplicate}
+Această etapă este separată în două sub-etape: contorizare și filtrare. Lista de articole
+este împărțită în bucăți atribuite fiecărui thread. Aici, fiecare thread notează numărul de apariții
+al fiecărui UUID și titlu. După ce fiecare thread își parcurge partea de listă, începe de la capăt
+și adaugă articolele fără duplicate într-un buffer local (cele cu număr de apariții ale UUID-ului sau ale
+titlului mai mare decât 1 sunt ignorate), care este ulterior unificat cu celelalte buffere într-o nouă listă
+de articole.
+
+\subsubsection{Agregare}
+Această etapă este similară cu cea precedentă în ceea ce privește diviziunea muncii și modul de operare:
+se creează trei bucketuri locale pentru fiecare bucată din lista de articole, unul pentru categorii,
+unul pentru limbi și unul pentru cuvinte de interes în limba engleză, și se adună în câte un bucket global.
+
+\subsubsection{Scriere în fișiere}
+Am ales să parcurg această etapă în două moduri: pentru fișierele asociate categoriilor și limbilor
+împart munca între threaduri ca la parsare, iar, pentru restul fișierelor, creez subtaskuri (clase ce
+implementează \textbf{Runnable}). Pentru fișierele \texttt{all\_articles.txt} și \texttt{keywords\_count.txt}
+sortez bucketul corespunzător și scriu datele necesare în fișiere.
+
+\subsection{Mecanisme de sincronizare}
+\begin{itemize}
+    \item{\textbf{CyclicBarrier:}} Așa cum am menționat și mai sus, folosesc bariere ciclice pentru
+    a sincroniza threadurile între etape.
+    \item{\textbf{ConcurrentHashMap:}} Am folosit această colecție pentru bucketuri.
+    \item{\textbf{ConcurrentLinkedQueue:}} Această colecție este folosită în cadrul bucketurilor
+    pentru a stoca UUID-urile asociate fiecărei categorii/limbi thread safe și pentru lista de articole
+    (filtrate și nefiltrate).
+    \item{\textbf{AtomicInteger:}} Această clasă este folosită pentru a incrementa indexul pentru
+    parcurgerea listelor thread safe.
+\end{itemize}
+
+\subsection{Corectitudine și eficiență}
+Designul programului este eficient și corect deoarece asigură lipsa de race condition și accesarea
+structurilor globale de threaduri fără a corupe date prin mecanismele de sincronizare precizate.
+Etapele procesării sunt separate de barieră, niciun thread nu avansează în algoritm fără ca celelalte
+să își fi finalizat treaba. Timpul de procesare este minimizat prin utilizarea bufferelor locale în fiecare thread.
+De asemenea, am precompilat un \textbf{Pattern} regex pentru a nu-l recompila de fiecare dată când îl folosesc.
+
+\section{Analiza de performanță și scalabilitate}
+
+\subsection{Setup de testare}
+
+\subsubsection{Configurația sistemului}
+
+\begin{itemize}
+    \item \textbf{CPU:} AMD Ryzen 7 7730U (16) @ 4.55 GHz
+    \item \textbf{RAM:} 16 GB
+    \item \textbf{OS:} Arch Linux (6.17.8-arch1-1)
+\end{itemize}
+
+\subsubsection{Versiunea de Java: openjdk 25.0.1}
+
+\subsubsection{Dimensiunea datasetului de test: 13789 (test\_5 din checker)}
+
+\subsection{Rezultate}
+
+\subsubsection{Tabel}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}ccccc@{}}
+    \toprule
+    \textbf{Nr. Thread-uri (P)} & \textbf{Timp Mediu (s)} & \textbf{Speedup (S)} & \textbf{Eficiență (E)} \\ \midrule
+    1                           & 9.68                    & 1.00                 & 100\%                  \\
+    2                           & 6.94                    & 1.40                 & 70.0\%                 \\
+    3                           & 6.18                    & 1.56                 & 52.0\%                 \\
+    4                           & 5.81                    & 1.66                 & 41.5\%                 \\ 
+    5                           & 5.69                    & 1.70                 & 34.0\%                 \\ \bottomrule
+    \end{tabular}
+    \label{tab:results}
+\end{table}
+
+\subsubsection{Grafic}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.48\textwidth}
+        \begin{tikzpicture}
+            \begin{axis}[
+                title={Timp de execuție raportat la threaduri},
+                xlabel={Număr threaduri},
+                ylabel={Timp (secunde)},
+                xtick={1,2,3,4,5},
+                ytick={0,3,6,9,12},
+                legend pos=north east,
+                ymajorgrids=true,
+                grid style=dashed,
+                width=\textwidth
+            ]
+            \addplot[
+                color=blue,
+                mark=square,
+                thick
+                ]
+                coordinates {
+                (1,9.677)(2,6.943)(3,6.179)(4,5.811)(5,5.692)
+                };
+            \end{axis}
+        \end{tikzpicture}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \begin{tikzpicture}
+            \begin{axis}[
+                title={Speedup raportat la threaduri},
+                xlabel={Număr threaduri},
+                ylabel={Speedup},
+                xtick={1,2,3,4,5},
+                ytick={0,1,2,3,4,5},
+                legend pos=north west,
+                ymajorgrids=true,
+                grid style=dashed,
+                width=\textwidth
+            ]
+            \addplot[
+                color=red,
+                mark=*,
+                thick
+                ]
+                coordinates {
+                (1,1.00)(2,1.40)(3,1.56)(4,1.66)(5,1.70)
+                };
+            \addlegendentry{Obținut}
+            \addplot[
+                color=gray,
+                style=dashed,
+                domain=1:5
+                ]
+                {x};
+            \addlegendentry{Ideal}
+            \end{axis}
+        \end{tikzpicture}
+    \end{subfigure}
+\end{figure}
+
+\newpage
+
+\subsection{Analiză și concluzii}
+\subsubsection{Scalabilitate}
+Se observă că viteza de procesare începe să se stabilizeze de la 3-4 threaduri în sus. Aceasta
+se datorează în principal operațiilor de citire/scriere. Un alt factor este overheadul adus de sincronizarea threadurilor,
+care are ca surse bariera ciclică (threadurile care au terminat procesarea le așteaptă pe restul pentru
+a trece la următoarea etapă) și de accesul la structurile de date globale.
+
+\subsubsection{Scăderea eficienței}
+Se observă că eficiența scade pe măsură ce crește numărul de threaduri. Acest lucru indică faptul că performanța
+este limitată de secțiunile de intrare/ieșire, gestionarea threadurilor și unificarea bufferelor.
+
+\subsubsection{Saturație}
+Se observă tendința de stabilizare a performanței de la 4 threaduri în sus. Acesta este aproximativ punctul de saturație,
+unde viteza de procesare este limitată de overhead.
+
+\subsubsection{Concluzie}
+Arhitectura implementată optimizează utilizarea procesorului, scăzând timpul de execuție. Totuși,
+curba de speedup aplatizată indică faptul că pentru acest tip de procesare, cu citiri și scrieri multe,
+adăugarea mai multor threaduri decât 4 aduce puține beneficii.
+
+\end{document}
